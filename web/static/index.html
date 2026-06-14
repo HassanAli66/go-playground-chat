@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>Go Chat - Real-time Messaging</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            height: 100vh;
+            height: -webkit-fill-available;
+            overflow: hidden;
+            position: fixed;
+            width: 100%;
+        }
+        .container {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            height: -webkit-fill-available;
+            width: 100%;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        .sidebar {
+            position: fixed;
+            left: -280px;
+            top: 0;
+            width: 280px;
+            height: 100%;
+            background: rgba(255, 255, 255, 0.98);
+            backdrop-filter: blur(10px);
+            border-right: 1px solid rgba(0, 0, 0, 0.1);
+            transition: left 0.3s ease;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 2px 0 10px rgba(0,0,0,0.1);
+        }
+        .sidebar.open { left: 0; }
+        @media (min-width: 768px) {
+            .sidebar {
+                position: relative;
+                left: 0 !important;
+                width: 260px;
+                box-shadow: none;
+            }
+            .menu-toggle { display: none; }
+        }
+        .sidebar-header {
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        .sidebar-header h2 { font-size: 18px; margin-bottom: 5px; }
+        .sidebar-header p { font-size: 12px; opacity: 0.9; word-break: break-all; }
+        .rooms-list { flex: 1; padding: 20px; overflow-y: auto; }
+        .rooms-list h3 { font-size: 12px; text-transform: uppercase; color: #666; margin-bottom: 10px; }
+        .room-item {
+            padding: 12px;
+            margin-bottom: 5px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .room-item:hover { background: #f0f0f0; }
+        .room-item.active {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        .room-name { font-weight: 500; font-size: 14px; }
+        .room-count { font-size: 11px; background: rgba(0, 0, 0, 0.1); padding: 2px 6px; border-radius: 10px; }
+        .main-chat {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background: rgba(255, 255, 255, 0.95);
+            width: 100%;
+        }
+        .chat-header {
+            padding: 12px 16px;
+            background: white;
+            border-bottom: 1px solid #e0e0e0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .header-left { display: flex; align-items: center; gap: 12px; }
+        .menu-toggle {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+            color: white;
+            font-size: 20px;
+            width: 36px;
+            height: 36px;
+            border-radius: 8px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .chat-header h1 { font-size: 18px; color: #333; }
+        @media (min-width: 768px) { .chat-header h1 { font-size: 20px; } }
+        .connection-status { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #4caf50;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(1.2); }
+            100% { opacity: 1; transform: scale(1); }
+        }
+        .messages-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            -webkit-overflow-scrolling: touch;
+        }
+        .message { display: flex; flex-direction: column; max-width: 85%; }
+        @media (min-width: 768px) { .message { max-width: 70%; } }
+        .message.own { align-self: flex-end; }
+        .message-header { font-size: 11px; color: #666; margin-bottom: 4px; display: flex; gap: 8px; flex-wrap: wrap; }
+        .message-bubble {
+            padding: 10px 14px;
+            border-radius: 18px;
+            background: #f0f0f0;
+            word-wrap: break-word;
+            font-size: 14px;
+            line-height: 1.4;
+        }
+        .message.own .message-bubble {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        .system-message {
+            text-align: center;
+            font-size: 11px;
+            color: #999;
+            font-style: italic;
+            margin: 5px 0;
+            padding: 5px;
+        }
+        .input-area {
+            padding: 12px 16px;
+            background: white;
+            border-top: 1px solid #e0e0e0;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+        #messageInput {
+            flex: 1;
+            padding: 12px;
+            border: 1px solid #e0e0e0;
+            border-radius: 24px;
+            font-size: 16px;
+            outline: none;
+            background: #f8f8f8;
+        }
+        @media (max-width: 768px) { #messageInput { font-size: 16px; } }
+        #messageInput:focus {
+            border-color: #667eea;
+            background: white;
+        }
+        button {
+            padding: 10px 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 24px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            white-space: nowrap;
+        }
+        button:active { transform: scale(0.95); }
+        .login-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+            padding: 20px;
+        }
+        .login-box {
+            background: white;
+            padding: 32px 24px;
+            border-radius: 24px;
+            text-align: center;
+            width: 100%;
+            max-width: 340px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+        }
+        .login-box h2 { margin-bottom: 20px; color: #667eea; font-size: 24px; }
+        .login-box input {
+            width: 100%;
+            padding: 14px;
+            margin-bottom: 20px;
+            border: 2px solid #e0e0e0;
+            border-radius: 12px;
+            font-size: 16px;
+            outline: none;
+            text-align: center;
+        }
+        .login-box input:focus { border-color: #667eea; }
+        .login-box button {
+            width: 100%;
+            padding: 14px;
+            font-size: 16px;
+            margin-bottom: 16px;
+        }
+        .network-info {
+            font-size: 11px;
+            color: #666;
+            margin-top: 16px;
+            padding: 12px;
+            background: #f5f5f5;
+            border-radius: 12px;
+        }
+        .network-info code {
+            display: block;
+            font-size: 10px;
+            margin-top: 6px;
+            padding: 6px;
+            background: #fff;
+            border-radius: 6px;
+            word-break: break-all;
+        }
+        .sidebar-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.5);
+            z-index: 999;
+        }
+        .sidebar-overlay.active { display: block; }
+        @media (min-width: 768px) { .sidebar-overlay { display: none !important; } }
+    </style>
+</head>
+<body>
+    <div class="login-overlay" id="loginOverlay">
+        <div class="login-box">
+            <h2>Go Chat</h2>
+            <input type="text" id="usernameInput" placeholder="Enter username" autocomplete="off">
+            <button onclick="connect()">Join Chat</button>
+            <div class="network-info" id="networkInfo"></div>
+        </div>
+    </div>
+    
+    <div class="container" style="display: none;" id="chatContainer">
+        <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeSidebar()"></div>
+        
+        <div class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <h2>Go Chat</h2>
+                <p id="currentUser"></p>
+            </div>
+            <div class="rooms-list">
+                <h3>Chat Rooms</h3>
+                <div id="roomsList"></div>
+            </div>
+        </div>
+        
+        <div class="main-chat">
+            <div class="chat-header">
+                <div class="header-left">
+                    <button class="menu-toggle" id="menuToggle" onclick="toggleSidebar()">☰</button>
+                    <h1 id="currentRoom">#general</h1>
+                </div>
+                <div class="connection-status">
+                    <div class="status-dot"></div>
+                    <span id="statusText">Connected</span>
+                </div>
+            </div>
+            
+            <div class="messages-container" id="messages"></div>
+            <div class="input-area">
+                <input type="text" id="messageInput" placeholder="Type a message..." autocomplete="off">
+                <button onclick="sendMessage()">Send</button>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        let ws = null;
+        let currentUser = '';
+        let currentRoom = 'general';
+        
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            const overlay = document.getElementById('sidebarOverlay');
+            sidebar.classList.toggle('open');
+            overlay.classList.toggle('active');
+        }
+        
+        function closeSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            const overlay = document.getElementById('sidebarOverlay');
+            sidebar.classList.remove('open');
+            overlay.classList.remove('active');
+        }
+        
+        async function displayNetworkInfo() {
+            try {
+                const response = await fetch('/api/stats');
+                const stats = await response.json();
+                const networkInfo = document.getElementById('networkInfo');
+                networkInfo.innerHTML = `
+                    Share this link:<br>
+                    <code>http://${window.location.hostname}:${window.location.port}</code>
+                    <small style="display:block; margin-top:5px;">${stats.total_clients || 0} users online</small>
+                `;
+            } catch (error) {
+                console.error('Failed to get network info:', error);
+            }
+        }
+        
+        function connect() {
+            const username = document.getElementById('usernameInput').value.trim();
+            if (!username) {
+                alert('Please enter a username');
+                return;
+            }
+            
+            currentUser = username;
+            document.getElementById('currentUser').textContent = `@${username}`;
+            document.getElementById('loginOverlay').style.display = 'none';
+            document.getElementById('chatContainer').style.display = 'flex';
+            
+            const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = `${wsProtocol}//${window.location.host}/ws?username=${encodeURIComponent(username)}`;
+            
+            console.log('Connecting to:', wsUrl);
+            ws = new WebSocket(wsUrl);
+            
+            ws.onopen = () => {
+                console.log('Connected to chat server');
+                addSystemMessage('Connected! Type /help for commands');
+                document.getElementById('statusText').textContent = 'Connected';
+            };
+            
+            ws.onmessage = (event) => {
+                try {
+                    const message = JSON.parse(event.data);
+                    console.log('Received message:', message);
+                    displayMessage(message);
+                } catch (error) {
+                    console.error('Failed to parse message:', error, event.data);
+                }
+            };
+            
+            ws.onerror = (error) => {
+                console.error('WebSocket error:', error);
+                addSystemMessage('Connection error');
+                document.getElementById('statusText').textContent = 'Error';
+            };
+            
+            ws.onclose = () => {
+                console.log('Disconnected from chat server');
+                addSystemMessage('Disconnected. Reconnecting...');
+                document.getElementById('statusText').textContent = 'Reconnecting';
+                setTimeout(reconnect, 3000);
+            };
+            
+            const input = document.getElementById('messageInput');
+            input.onkeypress = (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    sendMessage();
+                }
+            };
+            
+            loadRooms();
+        }
+        
+        function reconnect() {
+            if (ws && ws.readyState === WebSocket.CLOSED) {
+                connect();
+            }
+        }
+        
+        function sendMessage() {
+            const input = document.getElementById('messageInput');
+            const content = input.value.trim();
+            
+            if (!content || !ws || ws.readyState !== WebSocket.OPEN) {
+                if (ws && ws.readyState !== WebSocket.OPEN) {
+                    addSystemMessage('Not connected. Reconnecting...');
+                    reconnect();
+                }
+                return;
+            }
+            
+            let messageType = 'chat';
+            if (content.startsWith('/')) {
+                messageType = 'command';
+            }
+            
+            const message = {
+                type: messageType,
+                content: content,
+                room: currentRoom
+            };
+            
+            console.log('Sending message:', message);
+            ws.send(JSON.stringify(message));
+            input.value = '';
+            input.focus();
+        }
+        
+        function displayMessage(message) {
+            const messagesDiv = document.getElementById('messages');
+            const messageDiv = document.createElement('div');
+            
+            console.log('Displaying message:', message);
+            
+            if (message.type === 'system') {
+                messageDiv.className = 'system-message';
+                messageDiv.textContent = message.content;
+            } else if (message.type === 'chat' || message.type === 'command') {
+                const isOwn = message.sender === currentUser;
+                messageDiv.className = `message ${isOwn ? 'own' : ''}`;
+                
+                const time = message.timestamp ? new Date(message.timestamp).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) : new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+                
+                messageDiv.innerHTML = `
+                    <div class="message-header">
+                        <strong>${escapeHtml(message.sender || 'unknown')}</strong>
+                        <span>${time}</span>
+                    </div>
+                    <div class="message-bubble">${escapeHtml(message.content || '')}</div>
+                `;
+            } else {
+                console.log('Unknown message type:', message.type);
+                return;
+            }
+            
+            messagesDiv.appendChild(messageDiv);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+        
+        function addSystemMessage(content) {
+            const messagesDiv = document.getElementById('messages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'system-message';
+            messageDiv.textContent = content;
+            messagesDiv.appendChild(messageDiv);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+        
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+        
+        async function loadRooms() {
+            try {
+                const response = await fetch('/api/rooms');
+                const rooms = await response.json();
+                const roomsList = document.getElementById('roomsList');
+                roomsList.innerHTML = '';
+                
+                rooms.forEach(room => {
+                    const roomDiv = document.createElement('div');
+                    roomDiv.className = `room-item ${room.name === currentRoom ? 'active' : ''}`;
+                    roomDiv.innerHTML = `
+                        <span class="room-name">#${room.name}</span>
+                        <span class="room-count">${room.users}</span>
+                    `;
+                    roomDiv.onclick = () => {
+                        switchRoom(room.name);
+                        closeSidebar();
+                    };
+                    roomsList.appendChild(roomDiv);
+                });
+            } catch (error) {
+                console.error('Failed to load rooms:', error);
+            }
+        }
+        
+        function switchRoom(roomName) {
+            if (roomName === currentRoom) return;
+            
+            currentRoom = roomName;
+            document.getElementById('currentRoom').textContent = `#${roomName}`;
+            document.getElementById('messages').innerHTML = '';
+            addSystemMessage(`Switched to room: ${roomName}`);
+            
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                const message = {
+                    type: 'command',
+                    content: `/join ${roomName}`,
+                    room: roomName
+                };
+                ws.send(JSON.stringify(message));
+            }
+            
+            loadRooms();
+        }
+        
+        let touchStartX = 0;
+        document.addEventListener('touchstart', (e) => {
+            touchStartX = e.changedTouches[0].screenX;
+        });
+        
+        document.addEventListener('touchend', (e) => {
+            const touchEndX = e.changedTouches[0].screenX;
+            const swipeDistance = touchEndX - touchStartX;
+            if (swipeDistance > 50 && touchStartX < 50) {
+                toggleSidebar();
+            } else if (swipeDistance < -50) {
+                closeSidebar();
+            }
+        });
+        
+        displayNetworkInfo();
+        setInterval(loadRooms, 5000);
+    </script>
+</body>
+</html>
